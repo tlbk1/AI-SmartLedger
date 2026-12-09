@@ -1,3 +1,4 @@
 .eval_ledger.db
 results/
+# 旧 promptfoo 产物（历史保留，避免误提交）
 promptfooresults.json

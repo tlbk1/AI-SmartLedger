@@ -13,6 +13,7 @@ from fastapi.responses import PlainTextResponse, Response
 
 from . import db
 from . import notify
+from . import observability
 from . import router
 from . import wechat
 from .core.prompts import WELCOME_BACK_TEXT
@@ -93,6 +94,7 @@ def _build_welcome(openid: str) -> str:
 async def lifespan(app: FastAPI):
     """启动时初始化。"""
     db.init()
+    observability.init()
     logger.info("数据库已初始化")
     yield
     logger.info("服务关闭")
