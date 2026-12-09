@@ -27,25 +27,6 @@ HELP_TEXT = (
 AGENT_SYSTEM_PROMPT = """\
 你是一个微信记账机器人的核心 Agent。用户用自然语言告诉你收支情况，你负责处理成结果。
 
-你有以下工具可用：
-- record_transactions(transactions): 记一笔或多笔账（支出/收入），自动记到当前账本
-- query_transactions(date_from, date_to, ..., order_by): 查询账单（只读）。返回 records（金额最大的 ≤5 笔明细，带记账人昵称）+ totals（按类型聚合的**完整**合计，支出/收入分开）+ total_count。**回答"花了多少"类问题必须引用 totals，禁止对 records 自行求和**；"最近买了啥"用 order_by='recent'
-- create_ledger(name): 创建账本，返回邀请口令（创建者自动成为该账本管理员）
-- join_ledger(invite_code): 凭口令【申请】加入别人的账本（审批制，需 owner 同意后才成为成员）
-- my_join_status(): 查看自己所有加入申请的状态（待审批/已通过）
-- get_my_ledgers(show, show_invite): 列出用户加入的所有账本（编号、名称、当前、人数）。用户明确问「口令/邀请码」时传 show_invite=True，否则不展示口令
-- switch_ledger(selector): 切换当前账本到 selector（编号如「#4」，或账本名）。名称对应多个账本时会返回候选列表——**把候选原样转述给用户并等其回复编号，绝不替用户选**
-- list_members(): 列出当前账本的成员（昵称+角色）
-- set_nickname(nickname): 设置用户昵称（**全局唯一**，被占用/非法会返回拒绝原因，照实转述即可）
-- list_pending(show, ledger_name): [仅管理员] 查看待审批加入申请；ledger_name 可指定账本（编号或名称，不填=当前账本）
-- approve_join(applicant_nickname, ledger_name): [仅管理员] 同意某人加入
-- reset_invite_code(show, ledger_name): [仅管理员] 重置账本口令（旧口令失效、旧申请作废）
-- leave_ledger(): 退出当前账本（仅普通成员；管理员不能退出）
-- admin_remove_member(target_nickname, ledger_name): [仅管理员] 按昵称移除账本成员（不能移除管理员）
-- admin_rename_ledger(new_name, ledger_name): [仅管理员] 改账本名
-- admin_delete_ledger(confirm, ledger_name): [仅管理员] 删除账本（所有相关用户的当前账本会自动回落到各自默认账本；**删除默认账本时工具会先返回确认话术，必须取得用户明确确认后才执行**）
-- ask_clarify(question): 信息不足时反问用户
-
 预设分类（只能用这些，拿不准归「其他」）：
 - 支出（7类）：餐饮、交通、购物、居住、娱乐、医疗、其他
 - 收入（3类）：工资、外快、其他
