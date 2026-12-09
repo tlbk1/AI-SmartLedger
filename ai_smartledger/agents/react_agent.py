@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
-from .. import db
+from .. import db, telemetry
 from ..core.llm import gateway
 from ..tools import make_tools  # spec 006：工具工厂归 tools 层；此处 re-export 保持调用/patch 目标不变
 from .fast_paths import fast_reply
@@ -142,7 +142,13 @@ def run_agent(openid: str, content: str) -> str:
         # 澄清反问后用户补答能接上（不然 agent 不知道之前问过什么）。
         history = db.get_chat_history(openid)   # list[{role, content}, ...]
         messages = history + [{"role": "user", "content": status}, user_msg]
-        result = agent.invoke({"messages": messages}, config={"recursion_limit": 12})
+        result = agent.invoke(
+            {"messages": messages},
+            config={
+                "recursion_limit": 12,
+                "callbacks": [telemetry.MetricsCallbackHandler()],
+            },
+        )
 
         # 从 agent 结果里取最后一条 assistant 回复
         result_msgs = result.get("messages", [])

@@ -1,11 +1,13 @@
 """router.py — 消息编排：待补发拼接 → agent 循环（主路径）→ 固定路由兜底（失败时）。"""
 
 import logging
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import db
+from . import db, telemetry
 from .agents import react_agent as agent_mod
+from .observability import trace_message
 
 logger = logging.getLogger(__name__)
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -13,34 +15,47 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 # ──────────────────────────── 主入口：处理一条消息 ────────────────────────────
 
+@trace_message
 def process_message(openid: str, content: str) -> str:
     """
     主入口：处理一条用户消息，返回回复文本。
     被 main.py 的线程池调用（同步函数）。
 
     优先走 react_agent 循环，失败时回退到原固定路由。
+    入口生成 trace_id 并放入 contextvar；finally 覆盖所有返回路径并重置。
     """
-    now_str = datetime.now(SHANGHAI).isoformat()
+    trace_id = telemetry.new_trace_id()
+    token = telemetry.set_trace(trace_id, openid)
+    start = time.perf_counter()
+    try:
+        now_str = datetime.now(SHANGHAI).isoformat()
 
-    # 补发未送达消息（技术方案 4.3 undelivered 队列）
-    undelivered = db.drain_undelivered(openid)
-    prefix = ""
-    if undelivered:
-        prefix = "[补发] " + "\n[补发] ".join(undelivered) + "\n\n"
+        # 补发未送达消息（技术方案 4.3 undelivered 队列）
+        undelivered = db.drain_undelivered(openid)
+        prefix = ""
+        if undelivered:
+            prefix = "[补发] " + "\n[补发] ".join(undelivered) + "\n\n"
 
-    # 优先走 Loop Agent
-    reply = agent_mod.run_agent(openid, content)
+        # 优先走 Loop Agent
+        reply = agent_mod.run_agent(openid, content)
 
-    # 关键：识别「失败哨兵」→ 才走真正的三分支兜底
-    # 只依赖异常(except)是不够的——agent 会把报错"吞"成一句人话，
-    # 导致上层永远接不到失败信号。用哨兵标记明确区分"失败"和"正常回答"。
-    if reply == agent_mod.AGENT_FAILURE:
-        logger.warning("agent 返回失败哨兵，走三分支兜底: %r", content[:30])
-        reply = _dispatch_fallback(
-            {"openid": openid, "content": content, "now": now_str}
+        # 关键：识别「失败哨兵」→ 才走真正的三分支兜底
+        # 只依赖异常(except)是不够的——agent 会把报错"吞"成一句人话，
+        # 导致上层永远接不到失败信号。用哨兵标记明确区分"失败"和"正常回答"。
+        if reply == agent_mod.AGENT_FAILURE:
+            logger.warning("agent 返回失败哨兵，走三分支兜底: %r", content[:30])
+            reply = _dispatch_fallback(
+                {"openid": openid, "content": content, "now": now_str}
+            )
+
+        return prefix + reply
+    finally:
+        elapsed = time.perf_counter() - start
+        telemetry.reset_trace(token)
+        # 只记 trace / 耗时 / openid，不记消息正文。
+        logger.info(
+            "trace=%s elapsed=%.2fs openid=%s", trace_id, elapsed, openid
         )
-
-    return prefix + reply
 
 
 # ──────────────────────────── 兜底：原固定路由（agent 失败时用） ────────────────────────────
