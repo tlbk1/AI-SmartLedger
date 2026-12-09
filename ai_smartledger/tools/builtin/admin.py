@@ -24,7 +24,7 @@ def build(openid: str) -> list:
     def admin_remove_member(target_nickname: str, ledger_name: str = "") -> str:
         """[仅管理员] 从账本移除一个成员，按昵称查人。target_nickname 是被移除者的昵称。
         ledger_name 是要操作的账本（编号或名称，不填为当前账本）。
-        只有账本创建者(owner)能执行。普通成员调用会被拒绝。"""
+        只有账本创建者(owner)能执行。普通成员调用会被拒绝；管理员(owner)本人不可被移除。"""
         lid, err = resolve_admin_ledger(openid, ledger_name)
         if err:
             return f"操作失败：{err}"
@@ -44,7 +44,8 @@ def build(openid: str) -> list:
     @tool
     def admin_delete_ledger(confirm: str, ledger_name: str = "") -> str:
         """[仅管理员] 删除账本。ledger_name 是要删除的账本（编号或名称，不填为当前账本）。
-        只有账本 owner 能执行。confirm 填 'yes' 表示用户已确认。
+        只有账本 owner 能执行。confirm 填 'yes' 表示用户已确认；
+        未取得用户确认时传空字符串，不要提前传 'yes'。
         删除的是用户默认账本时必须先向用户复述后果并取得确认（工具会拦截未确认的执行）。"""
         lid, err = resolve_admin_ledger(openid, ledger_name)
         if err:

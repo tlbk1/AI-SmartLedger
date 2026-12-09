@@ -16,7 +16,7 @@
 - `docs/viz/vendor/cose-base.min.js`
 - `docs/viz/vendor/cytoscape-fcose.min.js`
 - `docs/viz/vendor/cytoscape.min.js`
-- `evals/provider.py`
+- `evals/run_eval.py`
 - `graph.py`
 - `llm.py`
 - `main.py`
@@ -32,7 +32,7 @@
 ## 入口
 
 - `main.py`（FastAPI app；`start_dev.bat` 以 `uvicorn main:app --host 0.0.0.0 --port 8000` 启动 + cpolar 隧道）
-- 辅助脚本：`scripts/e2e_shared_ledger.py`（e2e 用户旅程）、`evals/provider.py`（promptfoo 驱动 `graph.process_message`）、`docs/viz/gen_data.py`（代码依赖图数据生成）
+- 辅助脚本：`scripts/e2e_shared_ledger.py`（e2e 用户旅程）、`evals/run_eval.py`（MLflow GenAI Evaluation 驱动 `process_message`）、`docs/viz/gen_data.py`（代码依赖图数据生成）
 
 ## 模块关系与数据流
 

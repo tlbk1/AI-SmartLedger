@@ -1,62 +1,66 @@
-# evals — promptfoo 回复评测
+# evals — MLflow GenAI 端到端评估
 
-用 [promptfoo](https://promptfoo.dev) 对机器人做端到端回归评测：每条用例把一句话发给
-项目真实入口 `graph.process_message()`，对最终微信回复做断言（字符串规则 + LLM 评分）。
+用 MLflow 3 的 `mlflow.genai.evaluate()` 跑机器人真实入口 `process_message()`，
+断言「最终 DB 状态 + 最终回复硬规则」，并把每条用例的执行过程记录成 MLflow trace。
 
-被测 agent 与 LLM 评分走**同一套配置**（来自 `.env`）：网关 `https://ccc.hwprize.com/v1`、
-模型 `deepseek-flash`（hw 网关，同时支持 OpenAI 与 Anthropic 两种协议）。
+旧的 promptfoo 评估已移除（断言语义太弱、评分模型与被测同源、跨运行共享状态）。
 
 ## 文件
 
 | 文件 | 作用 |
 | --- | --- |
-| `provider.py` | promptfoo 自定义 Python Provider：转发用例给 `graph.process_message()` |
-| `promptfooconfig.yaml` | 评测配置：8 个典型用例（记账/反问/查账/建账本/闲聊）+ 断言 |
+| `cases.py` | 用例 + 种子数据；每次运行用唯一 openid 隔离 |
+| `scorers.py` | `db_state`（DB 最终状态）、`reply_rules`（回复硬规则）、可选 `judge` |
+| `run_eval.py` | 入口：初始化独立 DB / MLflow tracing，跑 N 次并汇总 |
 
-隔离机制：运行期把 `db.DB_PATH` 重定向到 `evals/.eval_ledger.db`（自动建库），生产
-`ledger.db` 不受影响；每条用例用独立 openid（`vars.openid`）拿到独立默认账本，用例之间
-互不污染。`eval-reader` 这个 openid 首次使用时自动播种三条流水（午餐 30 / 电影 50 /
-工资 5000），供查询类断言比对。
+## 断言原则
 
-> 重复运行前先删除 `evals/.eval_ledger.db`：`eval-creator` 等用例需要全新账本，否则会复用
-> 上次运行留下的账本，出现与代码无关的失败。
+- **主判据是确定性的**：记账是否落库、金额/分类是否正确、账本是否创建、有没有越权写入。
+- **回复硬规则**：必须包含 / 禁止包含 / 正则；例如「缺金额必须反问，不能说已记」。
+- **LLM judge 是可选的**：只有 `MLFLOW_JUDGE_MODEL` 已设置、且与被测 `LLM_MODEL` 不同源时才启用；
+  否则跳过，避免同源评分偏见。
 
 ## 运行
 
-前置：Node ≥ 18（`npx promptfoo`）；LLM 调用（被测 agent + 评分）走 `.env` 里的
-hw 网关，需先把 key 导出给 promptfoo 的评分模型。
-
-Git Bash：
-
 ```bash
-# 1. 把 .env 里的 hw 网关 key 导出给 promptfoo 评分模型用（不打印到屏幕）
-export LLM_API_KEY=$(grep '^LLM_API_KEY=' .env | cut -d= -f2-)
+cd /opt/ledger
 
-# 2. 用项目 venv 的 Python 跑评测（依赖 openai/langgraph 装在 venv 里）。
-#    网关/模型全部来自 .env（hw 网关 / deepseek-flash），无需额外覆盖。
-#    --max-concurrency 1：顶层 concurrency 键无效，必须用 CLI 参数串行执行。
-cd evals
-PATH="../.venv/Scripts:$PATH" \
-  npx -y promptfoo@latest eval -c promptfooconfig.yaml --max-concurrency 1 --no-cache
+# 默认重复 3 次（Pass^3 思路：三次都过才算稳定）
+.venv/bin/python evals/run_eval.py
+
+# 快速跑 1 次
+.venv/bin/python evals/run_eval.py --repeat 1
 ```
 
-结果直接打印在终端；想看网页版明细：
+想启用独立 judge：
 
 ```bash
-npx -y promptfoo@latest view
+# 必须填一个与被测模型不同的模型（否则脚本会跳过 judge）
+MLFLOW_JUDGE_MODEL=deepseek-v4-pro .venv/bin/python evals/run_eval.py --repeat 1
 ```
 
-## 断言写法速查
+## 看结果
 
-- 确定性断言（快、免费）：`contains` / `icontains` / `regex` / `not-icontains` /
-  `not-regex` / `equals` / `is-json` / `javascript`
-- 语义断言：`llm-rubric`——用一句中文描述"回复应该怎样"，由 yaml 里 `defaultTest`
-  指定的打分模型判定。改动 prompt 或模型后跑一遍，回复跑偏即失败。
+终端会打印每个 repeat 的 metrics 和失败用例；MLflow 默认写到
+`sqlite:///mlflow.db`、实验 `ai-smartledger-eval`（与线上 `ai-smartledger` 分开）。
 
-新增用例：往 `promptfooconfig.yaml` 的 `tests:` 里加一项，给一个全新的 openid
-（想带历史数据就复用 `eval-reader`，或照抄 `_seed_reader` 播种）。
+```bash
+.venv/bin/mlflow server \
+  --backend-store-uri sqlite:////opt/ledger/mlflow.db \
+  --artifacts-destination /opt/ledger/mlartifacts \
+  --host 127.0.0.1 --port 5000
+```
 
-## CI 提示
+打开 `http://127.0.0.1:5000` → `ai-smartledger-eval` → 每次评估是一个 run，
+点进 Traces 可以看到该用例的完整 span（根 `wechat_message` → LLM → tool），
+以及 `db_state` / `reply_rules` 的逐条评分与理由。
 
-评测会真实调用 hw 网关 LLM（每条用例若干次），并写入 `evals/.eval_ledger.db`。
-两者都已进 `.gitignore`；在 CI 里跑需要把 `LLM_API_KEY` 放进仓库密钥并缓存 npx。
+## 隔离与边界
+
+- 评测库：`evals/.eval_ledger.db`，已进 `.gitignore`。
+- 每个 repeat / 每条用例的 openid 都带随机 run id，跨运行不共享状态，**不需要手动删库**。
+- `MLFLOW_GENAI_EVAL_MAX_WORKERS=1`，避免 SQLite 并发写锁。
+- LLM 调用仍走 `.env` 的 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`，会产生真实 token 费用。
+- 评估默认写入独立实验 `ai-smartledger-eval`，不和线上 `ai-smartledger` 混在一起。
+- 若以 `ledger` 用户运行，确保 `evals/.eval_ledger.db` 与 `mlflow.db` 归 `ledger` 可写
+  （`chown -R ledger:ledger`）；否则会报 SQLite readonly。

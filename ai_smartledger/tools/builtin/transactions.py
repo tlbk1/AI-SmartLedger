@@ -24,7 +24,8 @@ def build(openid: str) -> list:
         - records：金额最大的 ≤limit 笔明细（带记账人昵称），**仅供浏览**——只列了部分，
           与合计对不上是正常的；
         - total_count：命中的总笔数；order_by：本次明细排序。
-        date_from/date_to 必填 YYYY-MM-DD；category/type_filter 可选。
+        date_from/date_to 必填 YYYY-MM-DD；category/type_filter 可选，
+        type_filter 取值 expense|income。
         order_by：top_amount=金额倒序（默认，用于核对合计）| recent=时间倒序（"最近买了啥"）。
         limit 默认 5（上限 50）。"""
         ledger_id = db.get_user_ledger_id(openid)

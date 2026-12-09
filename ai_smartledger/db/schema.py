@@ -118,6 +118,47 @@ def init():
             )
         """)
 
+        # A4 可观测性：LLM / 工具调用 span（只记元数据，不记消息正文/入参）
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS llm_calls (
+                id                INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts                TEXT    NOT NULL,   -- ISO8601 +08:00
+                trace_id          TEXT,               -- 一次用户消息的关联 id
+                openid            TEXT,
+                purpose           TEXT    NOT NULL,   -- dispatch/classify/extract/.../agent_llm
+                model             TEXT,
+                prompt_tokens     INTEGER,
+                completion_tokens INTEGER,
+                latency_ms        INTEGER NOT NULL,
+                ok                INTEGER NOT NULL,   -- 1/0
+                error             TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS tool_calls (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts         TEXT    NOT NULL,
+                trace_id   TEXT,
+                openid     TEXT,
+                tool       TEXT    NOT NULL,
+                latency_ms INTEGER NOT NULL,
+                ok         INTEGER NOT NULL,
+                error      TEXT
+            )
+        """)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_llm_calls_ts ON llm_calls(ts)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_llm_calls_trace ON llm_calls(trace_id)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tool_calls_ts ON tool_calls(ts)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tool_calls_trace ON tool_calls(trace_id)"
+        )
+
 
 def _add_column_if_missing(conn, table: str, column: str, col_type: str):
     """若表里还没有某列，则添加（幂等，兼容旧库）。"""

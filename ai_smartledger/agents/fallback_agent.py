@@ -20,6 +20,7 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from .. import telemetry
 from ..core.llm import gateway
 from ..core.prompts import DISPATCH_PROMPT, GREETING_TEXT, HELP_TEXT, SYSTEM_PROMPT
 
@@ -113,14 +114,18 @@ def dispatch_message(content: str, status: str) -> dict:
     """一次结构化调度：intent + 参数 + 回复；失败返回 {} 交给 Agent。"""
     client = _get_client()
     try:
-        resp = client.chat.completions.create(
+        resp = telemetry.llm_create(
+            purpose="dispatch",
             model=_model(),
-            messages=[
-                {"role": "system", "content": DISPATCH_PROMPT},
-                {"role": "user", "content": f"{content}\n\n{status}"},
-            ],
-            temperature=0,
-            response_format={"type": "json_object"},
+            call=lambda: client.chat.completions.create(
+                model=_model(),
+                messages=[
+                    {"role": "system", "content": DISPATCH_PROMPT},
+                    {"role": "user", "content": f"{content}\n\n{status}"},
+                ],
+                temperature=0,
+                response_format={"type": "json_object"},
+            ),
         )
         data = json.loads(resp.choices[0].message.content)
         return data if isinstance(data, dict) else {}
@@ -196,17 +201,21 @@ def classify_intent(content: str, now_str: str) -> Literal["record", "query", "c
     )
 
     try:
-        resp = client.chat.completions.create(
+        resp = telemetry.llm_create(
+            purpose="classify",
             model=_model(),
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "system", "content": few_shot},
-                {"role": "user", "content": _with_now(content, now_str)},
-            ],
-            tools=tools,
-            # 注意：deepseek-v4-flash/pro 是 thinking mode，
-            # 不支持强制 tool_choice，只能给 tools 数组让模型自己决定。
-            temperature=0,
+            call=lambda: client.chat.completions.create(
+                model=_model(),
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": few_shot},
+                    {"role": "user", "content": _with_now(content, now_str)},
+                ],
+                tools=tools,
+                # 注意：deepseek-v4-flash/pro 是 thinking mode，
+                # 不支持强制 tool_choice，只能给 tools 数组让模型自己决定。
+                temperature=0,
+            ),
         )
         msg = resp.choices[0].message
         if msg.tool_calls:
@@ -268,15 +277,19 @@ def _extract_once(content: str, now_str: str) -> ExtractionResult:
     )
 
     try:
-        resp = client.chat.completions.create(
+        resp = telemetry.llm_create(
+            purpose="extract",
             model=_model(),
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "system", "content": extract_prompt},
-                {"role": "user", "content": _with_now(content, now_str)},
-            ],
-            temperature=0,
-            response_format={"type": "json_object"},
+            call=lambda: client.chat.completions.create(
+                model=_model(),
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": extract_prompt},
+                    {"role": "user", "content": _with_now(content, now_str)},
+                ],
+                temperature=0,
+                response_format={"type": "json_object"},
+            ),
         )
         raw = resp.choices[0].message.content
         data = json.loads(raw)
@@ -330,16 +343,20 @@ def extract_query_params(content: str, now_str: str) -> Optional[QueryParams]:
     )
 
     try:
-        resp = client.chat.completions.create(
+        resp = telemetry.llm_create(
+            purpose="query_params",
             model=_model(),
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "system", "content": guidance},
-                {"role": "user", "content": _with_now(content, now_str)},
-            ],
-            tools=[TOOL_SCHEMA],
-            # 同 classify：thinking mode 不支持 tool_choice 强制
-            temperature=0,
+            call=lambda: client.chat.completions.create(
+                model=_model(),
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": guidance},
+                    {"role": "user", "content": _with_now(content, now_str)},
+                ],
+                tools=[TOOL_SCHEMA],
+                # 同 classify：thinking mode 不支持 tool_choice 强制
+                temperature=0,
+            ),
         )
         msg = resp.choices[0].message
         if msg.tool_calls:
@@ -413,13 +430,17 @@ def summarize_query_result(
     )
 
     try:
-        resp = client.chat.completions.create(
+        resp = telemetry.llm_create(
+            purpose="summarize",
             model=_model(),
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": _with_now(summary_prompt, now_str)},
-            ],
-            temperature=0.3,  # 总结允许略微灵活
+            call=lambda: client.chat.completions.create(
+                model=_model(),
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": _with_now(summary_prompt, now_str)},
+                ],
+                temperature=0.3,  # 总结允许略微灵活
+            ),
         )
         return resp.choices[0].message.content.strip()
     except Exception as e:
@@ -454,14 +475,18 @@ def chat_reply(content: str, now_str: str) -> str:
     )
 
     try:
-        resp = client.chat.completions.create(
+        resp = telemetry.llm_create(
+            purpose="chat",
             model=_model(),
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "system", "content": chat_prompt},
-                {"role": "user", "content": _with_now(content, now_str)},
-            ],
-            temperature=0.5,
+            call=lambda: client.chat.completions.create(
+                model=_model(),
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": chat_prompt},
+                    {"role": "user", "content": _with_now(content, now_str)},
+                ],
+                temperature=0.5,
+            ),
         )
         return resp.choices[0].message.content.strip()
     except Exception as e:
